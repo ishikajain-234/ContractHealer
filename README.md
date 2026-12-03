@@ -209,7 +209,17 @@ streamlit run dashboard.py
 ```
 - Control Center: `http://localhost:8501`
 
-### 5. Run Automated Tests
+### 5. Deploy Online
+
+- **Option A — Streamlit Community Cloud (Fastest, Free)**:
+  1. Go to [share.streamlit.io](https://share.streamlit.io) and sign in with GitHub.
+  2. Select repository `ishikajain-234/ContractHealer`, branch `main`, and main file path `dashboard.py`.
+  3. Click **Deploy** (`dashboard.py` automatically runs in Standalone Mode using its built-in SQLite + LangGraph engine).
+- **Option B — Render / Docker (Full FastAPI + Streamlit Stack)**:
+  1. Included `Dockerfile`, `start.sh`, and `render.yaml` run both FastAPI (`:8000`) and Streamlit (`$PORT`) in one container.
+  2. On [Render](https://render.com), choose **New → Blueprint** and point to `ishikajain-234/ContractHealer`.
+
+### 6. Run Automated Tests
 
 Execute the comprehensive test suite (58 unit and integration tests):
 ```bash
@@ -233,17 +243,24 @@ python tests/demo_full_flow.py
 
 ### Step-by-Step Manual Demonstration
 
+> **Prerequisite**: Ensure the FastAPI server (`uvicorn app.main:app --reload --port 8000`) is running in a separate terminal before executing the commands below.
+
 1. **Send a Drifted Webhook**:
    Upstream Shopify renames `customer_id` to `user_identifier` and passes `total_orders: "12"` as a string:
    ```bash
    python tests/run_drift_simulator.py --source shopify --drift rename_field --send
    ```
 2. **Observe DLQ Quarantine**:
-   The gateway rejects the drifted payload against the Pydantic schema, stores it in SQLite, and returns `HTTP 202 Accepted` with a `dlq_id`.
+   The gateway rejects the drifted payload against the Pydantic schema, stores it in SQLite, and returns `HTTP 202 Accepted` with a `dlq_id` (printed as `DLQ Record ID`).
 3. **Trigger Autonomous Healing**:
-   Trigger healing via API or the Streamlit dashboard:
+   Trigger healing via API (using the `DLQ Record ID` printed above, without `< >` angle brackets) or via the Streamlit dashboard:
    ```bash
-   curl -X POST http://localhost:8000/api/v1/dlq/<dlq_id>/heal
+   # Option A: Heal a specific DLQ record
+   DLQ_ID="paste-dlq-id-here"
+   curl -X POST "http://localhost:8000/api/v1/dlq/${DLQ_ID}/heal"
+
+   # Option B: Heal all pending DLQ items without needing an ID
+   curl -X POST "http://localhost:8000/api/v1/dlq/heal-pending"
    ```
 4. **Inspect Resolution & Replay**:
    - The LangGraph agent diagnoses the rename, synthesizes `def adapt_payload(data: dict) -> dict:`, and validates the result in the sandbox.
@@ -311,9 +328,9 @@ The LangGraph agent follows an iterative 5-node cognitive architecture:
 
 - **Course**: Agentic AI (AI-IA)
 - **Team Name**: `_n8n_`
-- **Team Members**:
-  - Aarpan Lohora
-  - Ishika Jain
+- **Team Contributions (Equal 50% / 50% Co-Lead Split)**:
+  - **Aarpan Lohora (50%)**: FastAPI Webhook Gateway & Pydantic contract models (`app/api/`, `app/models/`), HMAC-SHA256 verification (`app/core/security.py`), SQLite DLQ & replay orchestration (`app/db/dlq.py`, `app/services/healer_service.py`), 7-category Drift Simulator (`app/simulator/`), n8n workflow exports (`workflows/`), and Phase 1/3 & E2E tests.
+  - **Ishika Jain (50%)**: LangGraph 5-node healing agent & recursive schema analyzer (`app/agent/`), AST security scanner & isolated subprocess sandbox (`app/sandbox/`), Hierarchical Adapter Registry, canary/circuit-breaker alerting (`app/core/adapter_registry.py`, `app/core/alerting.py`), Streamlit Control Center (`dashboard.py`), and evaluation benchmark & report (`evaluate.py`, `docs/`).
 
 ---
 

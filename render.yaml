@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: contracthealer
+    runtime: docker
+    plan: free
+    envVars:
+      - key: DEFAULT_HMAC_SECRET
+        value: super-secret-contract-healer-key
+      - key: GATEWAY_API_URL
+        value: http://127.0.0.1:8000

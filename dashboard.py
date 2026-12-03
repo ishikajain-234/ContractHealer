@@ -9,6 +9,7 @@ Run with:
 """
 
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -59,7 +60,7 @@ st.set_page_config(
 # Initialize database schemas
 init_db()
 
-GATEWAY_API_URL = "http://localhost:8000"
+GATEWAY_API_URL = os.getenv("GATEWAY_API_URL", "http://localhost:8000").rstrip("/")
 
 
 def check_api_status() -> bool:
@@ -197,7 +198,7 @@ with st.sidebar:
 
     # Gateway Connectivity Status
     if IS_BACKEND_ONLINE:
-        st.success("🟢 Gateway Server: Connected (`http://localhost:8000`)")
+        st.success(f"🟢 Gateway Server: Connected (`{GATEWAY_API_URL}`)")
     else:
         st.info("🟡 Gateway Server: Standalone Mode (Direct SQLite Engine)")
 
