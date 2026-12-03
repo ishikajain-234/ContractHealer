@@ -1,0 +1,1000 @@
+{
+  "name": "ContractHealer — Webhook Gateway & Autonomous Healing Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## ContractHealer Webhook Orchestrator\n\nTwo entry points:\n1. **Manual Simulator Test**: Generates a drifted payload via `/api/v1/simulator/generate` and sends it through the pipeline.\n2. **Incoming Third-Party Webhook**: Listens on `POST /webhook/contract-healer/:source` (e.g. `shopify` or `stripe`).\n\nBoth paths serialize the raw JSON, sign it with HMAC-SHA256 (`X-Signature-256`), and forward it to ContractHealer's FastAPI gateway (`http://localhost:8000`).",
+        "height": 220,
+        "width": 520,
+        "color": 4
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Overview Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Autonomous Healing & Escalation\n\n- **200 Accepted**: Routes to clean acceptance or real-time auto-adapted (`auto_adapted: true`) downstream delivery.\n- **202 Quarantined**: Calls `POST /api/v1/dlq/{dlq_id}/heal` to invoke the LangGraph agent (`Perceive -> Plan -> Act -> Sandbox -> Reflect`).\n  - `resolved`: Confirms replay & cached adapter.\n  - `needs_human_review`: Pulls incident alerts and prepares Slack/human escalation.",
+        "height": 220,
+        "width": 560,
+        "color": 5
+      },
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Healing Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        700,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Manual Simulator Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-base-url",
+              "name": "base_url",
+              "value": "http://localhost:8000",
+              "type": "string"
+            },
+            {
+              "id": "cfg-hmac-secret",
+              "name": "hmac_secret",
+              "value": "super-secret-contract-healer-key",
+              "type": "string"
+            },
+            {
+              "id": "cfg-source",
+              "name": "source",
+              "value": "shopify",
+              "type": "string"
+            },
+            {
+              "id": "cfg-drift-type",
+              "name": "drift_type",
+              "value": "rename_field",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Simulator Test Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -420,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.base_url }}/api/v1/simulator/generate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { source_name: $json.source, drift_type: $json.drift_type } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Generate Drifted Payload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -200,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sim-source",
+              "name": "source",
+              "value": "={{ $json.source_name }}",
+              "type": "string"
+            },
+            {
+              "id": "sim-payload",
+              "name": "payload",
+              "value": "={{ $json.drifted_payload }}",
+              "type": "object"
+            },
+            {
+              "id": "sim-base-url",
+              "name": "base_url",
+              "value": "={{ $('Simulator Test Config').first().json.base_url }}",
+              "type": "string"
+            },
+            {
+              "id": "sim-secret",
+              "name": "hmac_secret",
+              "value": "={{ $('Simulator Test Config').first().json.hmac_secret }}",
+              "type": "string"
+            },
+            {
+              "id": "sim-topic",
+              "name": "topic",
+              "value": "={{ $json.drifted_payload.event_type || $json.drifted_payload.type || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Normalize Simulator Event",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        20,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "contract-healer/:source",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Incoming Third-Party Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -420,
+        300
+      ],
+      "webhookId": "b9f8c7d6-1111-4000-8000-000000000001"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "wh-source",
+              "name": "source",
+              "value": "={{ ($json.params && $json.params.source ? $json.params.source : 'shopify').toLowerCase().trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "wh-payload",
+              "name": "payload",
+              "value": "={{ $json.body || $json }}",
+              "type": "object"
+            },
+            {
+              "id": "wh-base-url",
+              "name": "base_url",
+              "value": "http://localhost:8000",
+              "type": "string"
+            },
+            {
+              "id": "wh-secret",
+              "name": "hmac_secret",
+              "value": "super-secret-contract-healer-key",
+              "type": "string"
+            },
+            {
+              "id": "wh-topic",
+              "name": "topic",
+              "value": "={{ ($json.headers && ($json.headers['x-shopify-topic'] || $json.headers['stripe-event-type'] || $json.headers['x-event-type'])) || ($json.body && ($json.body.event_type || $json.body.type)) || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Normalize Live Webhook",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "raw-body-field",
+              "name": "raw_body",
+              "value": "={{ JSON.stringify($json.payload) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Prepare & Sign Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.raw_body }}",
+        "dataPropertyName": "hmac_hex",
+        "secret": "={{ $json.hmac_secret }}",
+        "encoding": "hex"
+      },
+      "id": "a1b2c3d4-0010-4000-8000-000000000010",
+      "name": "Compute HMAC-SHA256",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        480,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.base_url }}/api/v1/webhooks/{{ $json.source }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Signature-256",
+              "value": "=sha256={{ $json.hmac_hex }}"
+            },
+            {
+              "name": "X-Event-Type",
+              "value": "={{ $json.topic }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.raw_body }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "a1b2c3d4-0011-4000-8000-000000000011",
+      "name": "Send to ContractHealer Gateway",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-accepted",
+              "leftValue": "={{ $json.status || '' }}",
+              "rightValue": "accepted",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0012-4000-8000-000000000012",
+      "name": "Accepted or Quarantined?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        940,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-auto-adapted",
+              "leftValue": "={{ Boolean($json.auto_adapted) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0013-4000-8000-000000000013",
+      "name": "Auto-Adapted via Cache?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1180,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "out-route-auto",
+              "name": "pipeline_outcome",
+              "value": "auto_adapted_realtime",
+              "type": "string"
+            },
+            {
+              "id": "out-source-auto",
+              "name": "source",
+              "value": "={{ $json.source }}",
+              "type": "string"
+            },
+            {
+              "id": "out-data-auto",
+              "name": "validated_data",
+              "value": "={{ $json.data }}",
+              "type": "object"
+            },
+            {
+              "id": "out-msg-auto",
+              "name": "message",
+              "value": "={{ $json.message }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0014-4000-8000-000000000014",
+      "name": "Downstream Dispatch (Auto-Adapted)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "out-route-clean",
+              "name": "pipeline_outcome",
+              "value": "accepted_clean",
+              "type": "string"
+            },
+            {
+              "id": "out-source-clean",
+              "name": "source",
+              "value": "={{ $json.source }}",
+              "type": "string"
+            },
+            {
+              "id": "out-data-clean",
+              "name": "validated_data",
+              "value": "={{ $json.data }}",
+              "type": "object"
+            },
+            {
+              "id": "out-msg-clean",
+              "name": "message",
+              "value": "={{ $json.message }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0015-4000-8000-000000000015",
+      "name": "Downstream Dispatch (Valid Schema)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-dlq-id",
+              "leftValue": "={{ $json.dlq_id || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0016-4000-8000-000000000016",
+      "name": "Has DLQ ID?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1180,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare & Sign Payload').first().json.base_url }}/api/v1/dlq/{{ $json.dlq_id }}/heal",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "a1b2c3d4-0017-4000-8000-000000000017",
+      "name": "Trigger Autonomous Healing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "gw-err-outcome",
+              "name": "pipeline_outcome",
+              "value": "gateway_rejected",
+              "type": "string"
+            },
+            {
+              "id": "gw-err-detail",
+              "name": "error_detail",
+              "value": "={{ $json.detail || $json.message || $json }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0018-4000-8000-000000000018",
+      "name": "Handle Gateway Auth / Source Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1440,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-resolved",
+              "leftValue": "={{ $json.status || '' }}",
+              "rightValue": "resolved",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0019-4000-8000-000000000019",
+      "name": "Healing Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Prepare & Sign Payload').first().json.base_url }}/api/v1/adapters",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "a1b2c3d4-0020-4000-8000-000000000020",
+      "name": "Fetch Cached Adapters",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1940,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "healed-outcome",
+              "name": "pipeline_outcome",
+              "value": "healed_and_replayed",
+              "type": "string"
+            },
+            {
+              "id": "healed-dlq-id",
+              "name": "dlq_id",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.dlq_id }}",
+              "type": "string"
+            },
+            {
+              "id": "healed-source",
+              "name": "source",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.source }}",
+              "type": "string"
+            },
+            {
+              "id": "healed-confidence",
+              "name": "confidence_score",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.confidence_score }}",
+              "type": "number"
+            },
+            {
+              "id": "healed-replayed",
+              "name": "replayed",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.replayed }}",
+              "type": "boolean"
+            },
+            {
+              "id": "healed-retries",
+              "name": "retry_count",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.retry_count }}",
+              "type": "number"
+            },
+            {
+              "id": "healed-payload",
+              "name": "healed_payload",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.healed_payload }}",
+              "type": "object"
+            },
+            {
+              "id": "healed-adapter-code",
+              "name": "adapter_code",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.adapter_code }}",
+              "type": "string"
+            },
+            {
+              "id": "healed-cached-count",
+              "name": "cached_adapter_count",
+              "value": "={{ $json.count }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0021-4000-8000-000000000021",
+      "name": "Format Healed Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2180,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Prepare & Sign Payload').first().json.base_url }}/api/v1/alerts?source={{ $('Prepare & Sign Payload').first().json.source }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "a1b2c3d4-0022-4000-8000-000000000022",
+      "name": "Fetch Incident Alerts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1940,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "esc-outcome",
+              "name": "pipeline_outcome",
+              "value": "needs_human_review",
+              "type": "string"
+            },
+            {
+              "id": "esc-dlq-id",
+              "name": "dlq_id",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.dlq_id }}",
+              "type": "string"
+            },
+            {
+              "id": "esc-source",
+              "name": "source",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.source }}",
+              "type": "string"
+            },
+            {
+              "id": "esc-error",
+              "name": "error",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.error }}",
+              "type": "string"
+            },
+            {
+              "id": "esc-retries",
+              "name": "retry_count",
+              "value": "={{ $('Trigger Autonomous Healing').first().json.retry_count }}",
+              "type": "number"
+            },
+            {
+              "id": "esc-alert-text",
+              "name": "text",
+              "value": "=[CRITICAL] ContractHealer could not auto-heal DLQ item {{ $('Trigger Autonomous Healing').first().json.dlq_id }} ({{ $('Trigger Autonomous Healing').first().json.source }}). Error: {{ $('Trigger Autonomous Healing').first().json.error }}. Inspect at http://localhost:8501",
+              "type": "string"
+            },
+            {
+              "id": "esc-alerts",
+              "name": "recent_alerts",
+              "value": "={{ $json.alerts }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0023-4000-8000-000000000023",
+      "name": "Build Human Escalation Alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2180,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/REPLACE/WITH/YOUR_WEBHOOK",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { text: $json.text } }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0024-4000-8000-000000000024",
+      "name": "Post Slack Incident Alert (Enable & Set URL)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        420
+      ],
+      "disabled": true,
+      "notes": "Replace the Slack Webhook URL and enable this node to push CRITICAL human-review escalations to Slack."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Simulator Test": {
+      "main": [
+        [
+          {
+            "node": "Simulator Test Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simulator Test Config": {
+      "main": [
+        [
+          {
+            "node": "Generate Drifted Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Drifted Payload": {
+      "main": [
+        [
+          {
+            "node": "Normalize Simulator Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Simulator Event": {
+      "main": [
+        [
+          {
+            "node": "Prepare & Sign Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Incoming Third-Party Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Live Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Live Webhook": {
+      "main": [
+        [
+          {
+            "node": "Prepare & Sign Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare & Sign Payload": {
+      "main": [
+        [
+          {
+            "node": "Compute HMAC-SHA256",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute HMAC-SHA256": {
+      "main": [
+        [
+          {
+            "node": "Send to ContractHealer Gateway",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to ContractHealer Gateway": {
+      "main": [
+        [
+          {
+            "node": "Accepted or Quarantined?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accepted or Quarantined?": {
+      "main": [
+        [
+          {
+            "node": "Auto-Adapted via Cache?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has DLQ ID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto-Adapted via Cache?": {
+      "main": [
+        [
+          {
+            "node": "Downstream Dispatch (Auto-Adapted)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Downstream Dispatch (Valid Schema)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has DLQ ID?": {
+      "main": [
+        [
+          {
+            "node": "Trigger Autonomous Healing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Gateway Auth / Source Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Autonomous Healing": {
+      "main": [
+        [
+          {
+            "node": "Healing Succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Healing Succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Cached Adapters",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Incident Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Cached Adapters": {
+      "main": [
+        [
+          {
+            "node": "Format Healed Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Incident Alerts": {
+      "main": [
+        [
+          {
+            "node": "Build Human Escalation Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Human Escalation Alert": {
+      "main": [
+        [
+          {
+            "node": "Post Slack Incident Alert (Enable & Set URL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c1d2e3f4-1111-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {
+      "name": "ContractHealer"
+    }
+  ]
+}

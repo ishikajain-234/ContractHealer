@@ -1,0 +1,458 @@
+{
+  "name": "ContractHealer — Scheduled DLQ Batch Healer & Incident Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Scheduled DLQ Batch Healer & Incident Monitor\n\nPolls ContractHealer's Dead-Letter Queue (`GET /api/v1/dlq?status_filter=pending`) on a schedule (every 1 minute) or manually.\n\nIf pending drifted payloads are found:\n1. Calls `POST /api/v1/dlq/heal-pending` to run the LangGraph healing agent across the batch.\n2. Reports resolved/replayed items.\n3. If any items hit `needs_human_review`, pulls `GET /api/v1/alerts` and builds an incident escalation payload.",
+        "height": 210,
+        "width": 560,
+        "color": 4
+      },
+      "id": "b1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Batch Worker Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Every 1 Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -440,
+        60
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Manual Run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -440,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "batch-base-url",
+              "name": "base_url",
+              "value": "http://localhost:8000",
+              "type": "string"
+            },
+            {
+              "id": "batch-limit",
+              "name": "batch_limit",
+              "value": 10,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Worker Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -180,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.base_url }}/api/v1/dlq?status_filter=pending&limit={{ $json.batch_limit }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "b1b2c3d4-0005-4000-8000-000000000005",
+      "name": "List Pending DLQ Items",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        60,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-pending",
+              "leftValue": "={{ Number($json.count || 0) }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Has Pending Items?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        300,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Worker Config').first().json.base_url }}/api/v1/dlq/heal-pending?limit={{ $('Worker Config').first().json.batch_limit }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "b1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Batch Heal Pending DLQ",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        60
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b1b2c3d4-0008-4000-8000-000000000008",
+      "name": "No Pending Drift",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-needs-review",
+              "leftValue": "={{ Number($json.needs_human_review_count || 0) }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Any Needs Human Review?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Worker Config').first().json.base_url }}/api/v1/alerts?limit=20",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "b1b2c3d4-0010-4000-8000-000000000010",
+      "name": "Fetch Incident Alerts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1060,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rep-status-esc",
+              "name": "batch_status",
+              "value": "partial_escalation_required",
+              "type": "string"
+            },
+            {
+              "id": "rep-total-esc",
+              "name": "total_processed",
+              "value": "={{ $('Batch Heal Pending DLQ').first().json.total_processed }}",
+              "type": "number"
+            },
+            {
+              "id": "rep-res-esc",
+              "name": "resolved_count",
+              "value": "={{ $('Batch Heal Pending DLQ').first().json.resolved_count }}",
+              "type": "number"
+            },
+            {
+              "id": "rep-rev-esc",
+              "name": "needs_human_review_count",
+              "value": "={{ $('Batch Heal Pending DLQ').first().json.needs_human_review_count }}",
+              "type": "number"
+            },
+            {
+              "id": "rep-text-esc",
+              "name": "text",
+              "value": "=[CRITICAL] ContractHealer batch run: {{ $('Batch Heal Pending DLQ').first().json.needs_human_review_count }} DLQ item(s) require human review ({{ $('Batch Heal Pending DLQ').first().json.resolved_count }} resolved). Dashboard: http://localhost:8501",
+              "type": "string"
+            },
+            {
+              "id": "rep-alerts-esc",
+              "name": "alerts",
+              "value": "={{ $json.alerts }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0011-4000-8000-000000000011",
+      "name": "Format Escalation Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1300,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/REPLACE/WITH/YOUR_WEBHOOK",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { text: $json.text } }}",
+        "options": {}
+      },
+      "id": "b1b2c3d4-0012-4000-8000-000000000012",
+      "name": "Post Slack Batch Alert (Enable & Set URL)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        -40
+      ],
+      "disabled": true,
+      "notes": "Replace the Slack Webhook URL and enable this node to notify your channel when batch healing produces human-review items."
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rep-status-ok",
+              "name": "batch_status",
+              "value": "all_resolved",
+              "type": "string"
+            },
+            {
+              "id": "rep-total-ok",
+              "name": "total_processed",
+              "value": "={{ $json.total_processed }}",
+              "type": "number"
+            },
+            {
+              "id": "rep-res-ok",
+              "name": "resolved_count",
+              "value": "={{ $json.resolved_count }}",
+              "type": "number"
+            },
+            {
+              "id": "rep-items-ok",
+              "name": "items",
+              "value": "={{ $json.items }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0013-4000-8000-000000000013",
+      "name": "Format Batch Success Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1060,
+        180
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 1 Minute": {
+      "main": [
+        [
+          {
+            "node": "Worker Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Run": {
+      "main": [
+        [
+          {
+            "node": "Worker Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Worker Config": {
+      "main": [
+        [
+          {
+            "node": "List Pending DLQ Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Pending DLQ Items": {
+      "main": [
+        [
+          {
+            "node": "Has Pending Items?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Pending Items?": {
+      "main": [
+        [
+          {
+            "node": "Batch Heal Pending DLQ",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Pending Drift",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Batch Heal Pending DLQ": {
+      "main": [
+        [
+          {
+            "node": "Any Needs Human Review?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Needs Human Review?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Incident Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Batch Success Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Incident Alerts": {
+      "main": [
+        [
+          {
+            "node": "Format Escalation Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Escalation Summary": {
+      "main": [
+        [
+          {
+            "node": "Post Slack Batch Alert (Enable & Set URL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "d1d2e3f4-2222-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {
+      "name": "ContractHealer"
+    }
+  ]
+}
