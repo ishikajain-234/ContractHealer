@@ -8,7 +8,7 @@
 [![LangGraph](https://img.shields.io/badge/LangGraph-Agentic_Workflow-orange.svg)](https://langchain-ai.github.io/langgraph/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B.svg)](https://streamlit.io/)
 [![SQLite](https://img.shields.io/badge/SQLite-DLQ_Storage-003B57.svg)](https://www.sqlite.org/)
-[![Tests](https://img.shields.io/badge/tests-57%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-58%20passed-brightgreen.svg)]()
 
 ContractHealer intercepts incoming third-party webhooks (Stripe, Shopify, CRMs, etc.), validates incoming payloads against strict Pydantic v2 schemas, and safely quarantines schema-drifted payloads into a SQLite Dead-Letter Queue (DLQ). An autonomous LangGraph agent then analyzes the failure, formulates a transformation plan, synthesizes a Python adapter function, verifies it in an isolated sandbox with self-correction (up to 3 attempts), automatically replays the healed payload, and caches working adapters for real-time zero-touch adaptation on subsequent webhooks.
 
@@ -211,9 +211,14 @@ streamlit run dashboard.py
 
 ### 5. Run Automated Tests
 
-Execute the comprehensive test suite (42 unit and integration tests):
+Execute the comprehensive test suite (58 unit and integration tests):
 ```bash
 pytest -v
+```
+
+Execute the quantitative evaluation benchmark (14 drift scenarios + 11 guardrail checks):
+```bash
+python evaluate.py
 ```
 
 ---

@@ -459,7 +459,7 @@ def synthesize_code_from_plan(
     code_lines.append("    # 3. Nested Object Structure Normalization")
     if is_stripe or any("customer" in str(s.get("target")) for s in restructure_steps):
         code_lines.extend([
-            "    data_container = adapted.get('data', {})",
+            "    data_container = adapted.get('data')",
             "    if isinstance(data_container, dict):",
             "        new_data = dict(data_container)",
             "        if 'financials' in new_data and isinstance(new_data['financials'], dict):",

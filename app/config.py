@@ -1,6 +1,12 @@
 import os
 from pathlib import Path
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 # Base paths
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = os.getenv("CONTRACT_HEALER_DB", str(BASE_DIR / "contract_healer.db"))

@@ -128,3 +128,21 @@ def test_persistent_sqlite_adapter_registry():
     remove_adapter(source)
     assert get_adapter(source) is None
     assert get_persistent_adapter(source) is None
+
+
+def test_stripe_missing_required_data_not_fabricated():
+    """Verify Stripe payload missing the entire 'data' object escalates to needs_human_review."""
+    incomplete_stripe = {
+        "event_id": "evt_missing_data",
+        "event_type": "payment_intent.succeeded",
+        "created_at": 1730370000,
+    }
+    res = run_healing_agent(
+        source_name="stripe",
+        payload=incomplete_stripe,
+        error_message="Field required: data",
+        max_retries=3,
+    )
+    assert res["status"] == "needs_human_review"
+    assert res["confidence_score"] == 0.0
+    assert res["reasoning_trace"]["is_irrecoverable"] is True
